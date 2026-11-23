@@ -3,6 +3,7 @@
 {% block title %}Screenings{% endblock %}
 
 {% block content %}
+<<<<<<< HEAD
 <header class="page-head">
   <div>
     <h1>Screenings</h1>
@@ -49,20 +50,86 @@
           {% endfor %}
         </tbody>
       </table>
+=======
+<div data-bulk-container>
+  <header class="page-head">
+    <div>
+      <h1>Screenings</h1>
+      <p class="page-subtext">Every time you score resumes against a requirement, the run is saved here so you can reopen its ranked results.</p>
+>>>>>>> a514f0e (chore(resumes): wip batch bulk delete UI and partial)
     </div>
-    {% include '_pagination.html' %}
-  {% elif has_filters %}
-    <div class="empty">
-      <h3>No screenings for that requirement</h3>
-      <p>Pick another requirement or clear the filter.</p>
-      <a class="btn btn--secondary" href="{% url 'search_history:history' %}">Clear filter</a>
-    </div>
-  {% else %}
-    <div class="empty">
-      <h3>No screenings yet</h3>
-      <p>Choose a requirement and one or more resume batches to run your first screening.</p>
+    <div class="page-actions">
+      {% if page_obj.object_list %}
+        <button type="button" class="btn btn--secondary" data-bulk-toggle>Select screenings</button>
+      {% endif %}
       <a class="btn btn--primary" href="{% url 'search_history:run' %}">Run screening</a>
     </div>
-  {% endif %}
-</section>
+  </header>
+
+  <section class="panel panel--flush">
+    <form class="toolbar" method="get">
+      <label for="history-requirement">Requirement</label>
+      <select id="history-requirement" name="requirement">
+        <option value="">All requirements</option>
+        {% for req in requirements %}
+          <option value="{{ req.pk }}" {% if current_requirement == req.pk|stringformat:"s" %}selected{% endif %}>{{ req.title }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn--secondary btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <form method="post" action="{% url 'search_history:bulk_delete' %}" data-bulk-form
+            data-confirm="Delete the selected screenings and all of their results? This cannot be undone.">
+        {% csrf_token %}
+        <div class="bulk-bar" data-bulk-bar hidden>
+          <label class="bulk-check"><input type="checkbox" data-bulk-all> Select all on this page</label>
+          <span class="bulk-count" data-bulk-count></span>
+          <button type="button" class="btn btn--secondary btn--sm" data-bulk-cancel>Cancel</button>
+          <button type="submit" class="btn btn--danger btn--sm" data-bulk-submit disabled>Delete selected</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col" class="col-check"><span class="visually-hidden">Select</span></th>
+                <th scope="col">Requirement</th>
+                <th scope="col">Run on</th>
+                <th scope="col" class="num">Candidates scored</th>
+                <th scope="col">Status</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for s in page_obj %}
+                <tr>
+                  <td class="col-check"><input type="checkbox" name="searches" value="{{ s.pk }}" data-bulk-item aria-label="Select screening for {{ s.job_requirement.title }}"></td>
+                  <td><a class="row-link" href="{% url 'search_history:detail' s.pk %}">{{ s.job_requirement.title }}</a></td>
+                  <td>{{ s.searched_at|date:"M j, Y" }}<span class="cell-sub">{{ s.searched_at|time:"g:i A" }}</span></td>
+                  <td class="num">{{ s.scored_count }}</td>
+                  <td>{% if s.scored_count %}<span class="badge badge--ok">Scored</span>{% else %}<span class="badge badge--warn">No candidates scored</span>{% endif %}</td>
+                  <td><a class="link" href="{% url 'search_history:detail' s.pk %}">View results</a></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </form>
+      {% include '_pagination.html' %}
+    {% elif has_filters %}
+      <div class="empty">
+        <h3>No screenings for that requirement</h3>
+        <p>Pick another requirement or clear the filter.</p>
+        <a class="btn btn--secondary" href="{% url 'search_history:history' %}">Clear filter</a>
+      </div>
+    {% else %}
+      <div class="empty">
+        <h3>No screenings yet</h3>
+        <p>Choose a requirement and one or more resume batches to run your first screening.</p>
+        <a class="btn btn--primary" href="{% url 'search_history:run' %}">Run screening</a>
+      </div>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

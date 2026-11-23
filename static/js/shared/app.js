@@ -80,6 +80,57 @@ document.addEventListener('DOMContentLoaded', () => {
     box.addEventListener('change', () => scope.classList.toggle('fair-on', box.checked));
   });
 
+
+  /* Bulk select: a toggle button reveals the checkbox column and the action bar.
+     The confirm prompt comes from the generic form[data-confirm] handler below. */
+  document.querySelectorAll('[data-bulk-container]').forEach((container) => {
+    const form = container.querySelector('[data-bulk-form]');
+    if (!form) return;
+
+    const toggleBtn = container.querySelector('[data-bulk-toggle]');
+    const cancelBtn = container.querySelector('[data-bulk-cancel]');
+    const bulkBar = container.querySelector('[data-bulk-bar]');
+    const selectAll = form.querySelector('[data-bulk-all]');
+    const items = Array.from(form.querySelectorAll('[data-bulk-item]'));
+    const countEl = form.querySelector('[data-bulk-count]');
+    const submitBtn = form.querySelector('[data-bulk-submit]');
+
+    const update = () => {
+      const chosen = items.filter((i) => i.checked).length;
+      if (submitBtn) submitBtn.disabled = chosen === 0;
+      if (countEl) countEl.textContent = chosen ? `${chosen} selected` : '';
+      if (selectAll) {
+        selectAll.checked = items.length > 0 && chosen === items.length;
+        selectAll.indeterminate = chosen > 0 && chosen < items.length;
+      }
+    };
+
+    const setSelecting = (active) => {
+      container.classList.toggle('is-selecting', active);
+      if (bulkBar) bulkBar.hidden = !active;
+      if (toggleBtn) toggleBtn.hidden = active;
+      if (!active) {
+        items.forEach((i) => { i.checked = false; });
+        update();
+      }
+    };
+
+    if (toggleBtn) toggleBtn.addEventListener('click', () => setSelecting(true));
+    if (cancelBtn) cancelBtn.addEventListener('click', () => setSelecting(false));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && container.classList.contains('is-selecting')) setSelecting(false);
+    });
+
+    if (selectAll) {
+      selectAll.addEventListener('change', () => {
+        items.forEach((i) => { i.checked = selectAll.checked; });
+        update();
+      });
+    }
+    items.forEach((i) => i.addEventListener('change', update));
+    update();
+  });
+
   /* Confirm destructive actions */
   document.querySelectorAll('form[data-confirm]').forEach((form) => {
     form.addEventListener('submit', (e) => { if (!window.confirm(form.dataset.confirm)) e.preventDefault(); });

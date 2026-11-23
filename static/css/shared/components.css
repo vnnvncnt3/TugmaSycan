@@ -305,6 +305,21 @@ textarea:focus-visible, summary:focus-visible {
 .toast--error { background: rgba(166, 75, 60, 0.08); border-color: rgba(166, 75, 60, 0.35); }
 .toast--warning { background: rgba(184, 147, 90, 0.14); border-color: rgba(184, 147, 90, 0.4); }
 
+/* ---------- Bulk selection (batches, screenings, ...) ------------------- */
+/* .btn and .bulk-bar set display, which would otherwise beat the hidden attribute */
+[hidden] { display: none !important; }
+
+/* Checkbox column exists only while the page is in selection mode */
+[data-bulk-container] .col-check { display: none; width: 40px; padding-right: 0; }
+[data-bulk-container].is-selecting .col-check { display: table-cell; }
+
+.bulk-bar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 24px; background: var(--fog-white); border-bottom: 1px solid var(--line-soft);
+}
+.bulk-check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.bulk-count { color: var(--slate-gray); font-size: 13.5px; margin-right: auto; }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }

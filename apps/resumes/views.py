@@ -170,6 +170,40 @@ def batch_delete_view(request, pk):
     messages.success(request, f'Deleted batch "{name}" and its resumes.')
     return redirect('resumes:batch_list')
 
+@login_required
+@require_POST
+def resume_bulk_delete_view(request, pk):
+    # Use the same ownership lookup your batch_detail_view uses (e.g. add user=request.user)
+    batch = get_object_or_404(ResumeBatch, pk=pk)
+
+    ids = [i for i in request.POST.getlist('resumes') if i.isdigit()]
+    if not ids:
+        messages.warning(request, 'Select at least one resume to remove.')
+        return redirect('resumes:batch_detail', pk=batch.pk)
+
+    # Filtering by batch means ids from another batch are ignored, not deleted
+    resumes = Resume.objects.filter(batch=batch, pk__in=ids)
+    count = resumes.count()
+    resumes.delete()
+
+    messages.success(request, f'Removed {count} resume{"" if count == 1 else "s"} from “{batch.batch_name}”.')
+    return redirect('resumes:batch_detail', pk=batch.pk)
+
+@login_required
+@require_POST
+def batch_bulk_delete_view(request):
+    ids = [i for i in request.POST.getlist('batches') if i.isdigit()]
+    batches = ResumeBatch.objects.filter(user=request.user, pk__in=ids)
+    count = batches.count()
+    if not count:
+        messages.warning(request, 'Select at least one batch to delete.')
+        return redirect('resumes:batch_list')
+    stored_paths = list(Resume.objects.filter(batch__in=batches).values_list('file_path', flat=True))
+    batches.delete()  # resumes, parsed entries and scores cascade
+    for path in stored_paths:
+        default_storage.delete(path)
+    messages.success(request, f'Deleted {count} batch{"" if count == 1 else "es"} and their resumes.')
+    return redirect('resumes:batch_list')
 
 @login_required
 def resume_detail_view(request, pk):

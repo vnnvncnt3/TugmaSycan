@@ -1,0 +1,50 @@
+{% extends 'base_app.html' %}
+{% load static %}
+{% block title %}Add resumes to {{ batch.batch_name }}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/resumes/resumes.css' %}">{% endblock %}
+
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="{% url 'resumes:batch_list' %}">Resume batches</a><span aria-hidden="true">/</span>
+  <a href="{% url 'resumes:batch_detail' batch.pk %}">{{ batch.batch_name }}</a><span aria-hidden="true">/</span><span>Add resumes</span>
+</nav>
+<header class="page-head">
+  <div>
+    <h1>Add resumes</h1>
+    <p class="page-subtext">New files are added to “{{ batch.batch_name }}”. Past screenings are not changed; run a new screening to rank them.</p>
+  </div>
+</header>
+
+<div class="upload-grid">
+  <form class="panel" method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+    {% for error in form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+
+    <div class="field">
+      <span class="field-label" id="files-label">{{ form.files.label }}</span>
+      <div class="dropzone" data-dropzone data-accept="{{ accept }}" data-max-mb="{{ max_mb }}">
+        {{ form.files }}
+        <p class="dropzone-title">Drag files here, or click to browse</p>
+        <p class="dropzone-hint">{{ allowed_extensions }} · up to {{ max_mb }} MB each · {{ max_files }} files per batch</p>
+      </div>
+      <p class="file-summary" data-file-summary aria-live="polite"></p>
+      <ul class="file-list" data-file-list></ul>
+      {% for error in form.files.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    </div>
+
+    <div class="form-actions">
+      <a class="btn btn--secondary" href="{% url 'resumes:batch_detail' batch.pk %}">Cancel</a>
+      <button type="submit" class="btn btn--primary">Add to batch</button>
+    </div>
+  </form>
+
+  <aside class="panel" aria-labelledby="after-title">
+    <h2 class="panel-title" id="after-title">Good to know</h2>
+    <ul class="spec-list">
+      <li>The per-batch file limit counts resumes already in this batch.</li>
+      <li>Scanned PDFs without a text layer cannot be read.</li>
+      <li>Rejected or unreadable files are flagged per resume.</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}

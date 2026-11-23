@@ -4,72 +4,90 @@
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/resumes/resumes.css' %}">{% endblock %}
 
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1>Resume batches</h1>
-    <p class="page-subtext">Each upload is stored as one batch, so you can review, screen or remove it as a unit.</p>
-  </div>
-  <div class="page-actions">
-    <a class="btn btn--primary" href="{% url 'resumes:upload' %}">Upload resumes</a>
-  </div>
-</header>
-
-<section class="panel panel--flush">
-  <form class="toolbar" method="get" role="search">
-    <div class="chip-row" role="group" aria-label="Filter by status">
-      <a class="chip {% if not current_status %}chip--active{% endif %}" href="?{% if q %}q={{ q|urlencode }}{% endif %}">All</a>
-      {% for code, label in status_choices %}
-        <a class="chip {% if current_status == code %}chip--active{% endif %}" href="?status={{ code }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}">{{ label }}</a>
-      {% endfor %}
+<div data-bulk-container>
+  <header class="page-head">
+    <div>
+      <h1>Resume batches</h1>
+      <p class="page-subtext">Each upload is stored as one batch, so you can review, screen or remove it as a unit.</p>
     </div>
-    <div class="toolbar-end">
-      {% if current_status %}<input type="hidden" name="status" value="{{ current_status }}">{% endif %}
-      <label class="visually-hidden" for="batch-search">Search batches</label>
-      <input type="search" id="batch-search" name="q" value="{{ q }}" placeholder="Search batch name">
-      <button type="submit" class="btn btn--secondary btn--sm">Search</button>
-    </div>
-  </form>
-
-  {% if page_obj.object_list %}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th scope="col">Batch</th>
-            <th scope="col">Status</th>
-            <th scope="col" class="num">Resumes</th>
-            <th scope="col" class="num">Need attention</th>
-            <th scope="col">Uploaded</th>
-            <th scope="col"><span class="visually-hidden">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for batch in page_obj %}
-            <tr>
-              <td><a class="row-link" href="{% url 'resumes:batch_detail' batch.pk %}">{{ batch.batch_name }}</a></td>
-              <td><span class="badge badge--batch-{{ batch.status|lower }}">{{ batch.get_status_display }}</span></td>
-              <td class="num">{{ batch.resume_count }}</td>
-              <td class="num">{% if batch.attention_count %}<span class="badge badge--bad">{{ batch.attention_count }}</span>{% else %}0{% endif %}</td>
-              <td>{{ batch.upload_at|date:"M j, Y" }}<span class="cell-sub">{{ batch.upload_at|time:"g:i A" }}</span></td>
-              <td><a class="link" href="{% url 'resumes:batch_detail' batch.pk %}">Open</a></td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% include '_pagination.html' %}
-  {% elif has_filters %}
-    <div class="empty">
-      <h3>No batches match your filters</h3>
-      <p>Try a different status or clear the search.</p>
-      <a class="btn btn--secondary" href="{% url 'resumes:batch_list' %}">Clear filters</a>
-    </div>
-  {% else %}
-    <div class="empty">
-      <h3>No resume batches yet</h3>
-      <p>Upload PDF or DOCX resumes to create your first batch.</p>
+    <div class="page-actions">
+      {% if page_obj.object_list %}
+        <button type="button" class="btn btn--secondary" data-bulk-toggle>Select batches</button>
+      {% endif %}
       <a class="btn btn--primary" href="{% url 'resumes:upload' %}">Upload resumes</a>
     </div>
-  {% endif %}
-</section>
+  </header>
+
+  <section class="panel panel--flush">
+    <form class="toolbar" method="get" role="search">
+      <div class="chip-row" role="group" aria-label="Filter by status">
+        <a class="chip {% if not current_status %}chip--active{% endif %}" href="?{% if q %}q={{ q|urlencode }}{% endif %}">All</a>
+        {% for code, label in status_choices %}
+          <a class="chip {% if current_status == code %}chip--active{% endif %}" href="?status={{ code }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}">{{ label }}</a>
+        {% endfor %}
+      </div>
+      <div class="toolbar-end">
+        {% if current_status %}<input type="hidden" name="status" value="{{ current_status }}">{% endif %}
+        <label class="visually-hidden" for="batch-search">Search batches</label>
+        <input type="search" id="batch-search" name="q" value="{{ q }}" placeholder="Search batch name">
+        <button type="submit" class="btn btn--secondary btn--sm">Search</button>
+      </div>
+    </form>
+
+    {% if page_obj.object_list %}
+      <form method="post" action="{% url 'resumes:batch_bulk_delete' %}" data-bulk-form
+            data-confirm="Delete the selected batches and all of their resumes? This cannot be undone.">
+        {% csrf_token %}
+        <div class="bulk-bar" data-bulk-bar hidden>
+          <label class="bulk-check"><input type="checkbox" data-bulk-all> Select all on this page</label>
+          <span class="bulk-count" data-bulk-count></span>
+          <button type="button" class="btn btn--secondary btn--sm" data-bulk-cancel>Cancel</button>
+          <button type="submit" class="btn btn--danger btn--sm" data-bulk-submit disabled>Delete selected</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col" class="col-check"><span class="visually-hidden">Select</span></th>
+                <th scope="col">Batch</th>
+                <th scope="col">Status</th>
+                <th scope="col" class="num">Resumes</th>
+                <th scope="col" class="num">Need attention</th>
+                <th scope="col">Uploaded</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for batch in page_obj %}
+                <tr>
+                  <td class="col-check"><input type="checkbox" name="batches" value="{{ batch.pk }}" data-bulk-item aria-label="Select {{ batch.batch_name }}"></td>
+                  <td><a class="row-link" href="{% url 'resumes:batch_detail' batch.pk %}">{{ batch.batch_name }}</a></td>
+                  <td><span class="badge badge--batch-{{ batch.status|lower }}">{{ batch.get_status_display }}</span></td>
+                  <td class="num">{{ batch.resume_count }}</td>
+                  <td class="num">{% if batch.attention_count %}<span class="badge badge--bad">{{ batch.attention_count }}</span>{% else %}0{% endif %}</td>
+                  <td>{{ batch.upload_at|date:"M j, Y" }}<span class="cell-sub">{{ batch.upload_at|time:"g:i A" }}</span></td>
+                  <td><a class="link" href="{% url 'resumes:batch_detail' batch.pk %}">Open</a></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </form>
+      {% include '_pagination.html' %}
+    {% elif has_filters %}
+      <div class="empty">
+        <h3>No batches match your filters</h3>
+        <p>Try a different status or clear the search.</p>
+        <a class="btn btn--secondary" href="{% url 'resumes:batch_list' %}">Clear filters</a>
+      </div>
+    {% else %}
+      <div class="empty">
+        <h3>No resume batches yet</h3>
+        <p>Upload PDF or DOCX resumes to create your first batch.</p>
+        <a class="btn btn--primary" href="{% url 'resumes:upload' %}">Upload resumes</a>
+      </div>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

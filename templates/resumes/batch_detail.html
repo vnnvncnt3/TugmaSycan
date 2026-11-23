@@ -4,7 +4,7 @@
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/resumes/resumes.css' %}">{% endblock %}
 
 {% block content %}
-<div data-fair-scope class="{% if fair_default %}fair-on{% endif %}">
+<div data-fair-scope data-bulk-container class="{% if fair_default %}fair-on{% endif %}">
   <nav class="crumbs" aria-label="Breadcrumb">
     <a href="{% url 'resumes:batch_list' %}">Resume batches</a><span aria-hidden="true">/</span><span>{{ batch.batch_name }}</span>
   </nav>
@@ -14,14 +14,24 @@
       <p class="page-subtext">Uploaded {{ batch.upload_at|date:"M j, Y" }} at {{ batch.upload_at|time:"g:i A" }}.</p>
     </div>
     <div class="page-actions">
+      {% if page_obj.object_list %}
+        <button type="button" class="btn btn--secondary" data-bulk-toggle>Select resumes</button>
+      {% endif %}
+      <a class="btn btn--secondary" href="{% url 'resumes:batch_add_resumes' batch.pk %}">Add resumes</a>
       <a class="btn btn--primary" href="{% url 'search_history:run' %}?batch={{ batch.pk }}">Screen this batch</a>
-      <a class="btn btn--secondary" href="{% url 'resumes:upload' %}">Upload another batch</a>
       <form method="post" action="{% url 'resumes:batch_delete' batch.pk %}" data-confirm="Delete this batch and all of its resumes? This cannot be undone.">
         {% csrf_token %}
         <button type="submit" class="btn btn--danger">Delete batch</button>
       </form>
     </div>
   </header>
+
+  <form class="rename-form" method="post" action="{% url 'resumes:batch_rename' batch.pk %}">
+    {% csrf_token %}
+    <label class="visually-hidden" for="batch-name">Batch name</label>
+    <input class="input" type="text" id="batch-name" name="batch_name" value="{{ batch.batch_name }}" maxlength="100" required>
+    <button type="submit" class="btn btn--secondary btn--sm">Rename</button>
+  </form>
 
   <section class="kpis" aria-label="Batch totals">
     <div class="kpi"><p class="kpi-value">{{ stats.total }}</p><p class="kpi-label">Resumes</p></div>
@@ -51,35 +61,48 @@
     </form>
 
     {% if page_obj.object_list %}
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th scope="col">Candidate</th>
-              <th scope="col">File</th>
-              <th scope="col" class="num">Skills found</th>
-              <th scope="col">Status</th>
-              <th scope="col"><span class="visually-hidden">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for resume in page_obj %}
+      <form method="post" action="{% url 'resumes:resume_bulk_delete' batch.pk %}" data-bulk-form
+            data-confirm="Remove the selected resumes from this batch? This cannot be undone.">
+        {% csrf_token %}
+        <div class="bulk-bar" data-bulk-bar hidden>
+          <label class="bulk-check"><input type="checkbox" data-bulk-all> Select all on this page</label>
+          <span class="bulk-count" data-bulk-count></span>
+          <button type="button" class="btn btn--secondary btn--sm" data-bulk-cancel>Cancel</button>
+          <button type="submit" class="btn btn--danger btn--sm" data-bulk-submit disabled>Remove selected</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
               <tr>
-                <td>
-                  <a class="row-link" href="{% url 'resumes:resume_detail' resume.pk %}">
-                    <span class="pii-real">{{ resume.candidate_name }}</span><span class="pii-mask">Candidate #{{ resume.pk }}</span>
-                  </a>
-                  <span class="cell-sub"><span class="pii-real">{{ resume.candidate_email|default:"No email extracted" }}</span><span class="pii-mask">Email hidden</span></span>
-                </td>
-                <td><span class="pii-real">{{ resume.file_name }}</span><span class="pii-mask">File hidden</span></td>
-                <td class="num">{{ resume.skill_count }}</td>
-                <td><span class="badge badge--resume-{{ resume.status|lower }}">{{ resume.get_status_display }}</span></td>
-                <td><a class="link" href="{% url 'resumes:resume_detail' resume.pk %}">View</a></td>
+                <th scope="col" class="col-check"><span class="visually-hidden">Select</span></th>
+                <th scope="col">Candidate</th>
+                <th scope="col">File</th>
+                <th scope="col" class="num">Skills found</th>
+                <th scope="col">Status</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
               </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {% for resume in page_obj %}
+                <tr>
+                  <td class="col-check"><input type="checkbox" name="resumes" value="{{ resume.pk }}" data-bulk-item aria-label="Select candidate #{{ resume.pk }}"></td>
+                  <td>
+                    <a class="row-link" href="{% url 'resumes:resume_detail' resume.pk %}">
+                      <span class="pii-real">{{ resume.candidate_name }}</span><span class="pii-mask">Candidate #{{ resume.pk }}</span>
+                    </a>
+                    <span class="cell-sub"><span class="pii-real">{{ resume.candidate_email|default:"No email extracted" }}</span><span class="pii-mask">Email hidden</span></span>
+                  </td>
+                  <td><span class="pii-real">{{ resume.file_name }}</span><span class="pii-mask">File hidden</span></td>
+                  <td class="num">{{ resume.skill_count }}</td>
+                  <td><span class="badge badge--resume-{{ resume.status|lower }}">{{ resume.get_status_display }}</span></td>
+                  <td><a class="link" href="{% url 'resumes:resume_detail' resume.pk %}">View</a></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </form>
       {% include '_pagination.html' %}
     {% elif has_filters %}
       <div class="empty">
@@ -90,8 +113,8 @@
     {% else %}
       <div class="empty">
         <h3>This batch has no resumes</h3>
-        <p>Upload a new batch to add resumes.</p>
-        <a class="btn btn--primary" href="{% url 'resumes:upload' %}">Upload resumes</a>
+        <p>Add resumes to this batch, or delete the batch if you no longer need it.</p>
+        <a class="btn btn--primary" href="{% url 'resumes:batch_add_resumes' batch.pk %}">Add resumes</a>
       </div>
     {% endif %}
   </section>
