@@ -29,11 +29,7 @@
     </div>
   </header>
 
-<<<<<<< HEAD
-  {% if resume.status == resume.Status.FAILED or resume.status == resume.Status.REJECTED %}
-=======
     {% if resume.status == resume.Status.FAILED or resume.status == resume.Status.REJECTED %}
->>>>>>> a514f0e (chore(resumes): wip batch bulk delete UI and partial)
     <div class="stub-note" style="margin-bottom:24px">
       <strong>{{ resume.get_status_display }}</strong>
       This file could not be read. Scanned PDFs without a text layer are not supported.

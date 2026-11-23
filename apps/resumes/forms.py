@@ -52,3 +52,11 @@ class UploadBatchForm(forms.Form):
         if problems:
             raise forms.ValidationError(problems)
         return files
+
+
+class AddResumesForm(UploadBatchForm):
+    batch_name = None  # reuses the file checks; the batch already has a name
+
+
+class RenameBatchForm(forms.Form):
+    batch_name = forms.CharField(max_length=100, label='Batch name')

@@ -12,7 +12,7 @@ from django.views.decorators.http import require_POST
 
 from apps.skills.models import Skill
 from .extraction import parse_resume
-from .forms import ALLOWED_EXTENSIONS, MAX_FILE_MB, MAX_FILES, UploadBatchForm
+from .forms import ALLOWED_EXTENSIONS, MAX_FILE_MB, MAX_FILES, AddResumesForm, RenameBatchForm, UploadBatchForm
 from .models import Resume, ResumeBatch
 from apps.user_settings.utils import fair_review_default
 
@@ -26,10 +26,58 @@ def _querystring(request):
     params.pop('page', None)
     return params.urlencode()
 
+
 def _guess_name(filename):
     # STUB: placeholder until text extraction fills in the real candidate name.
     stem = os.path.splitext(os.path.basename(filename))[0]
     return stem.replace('_', ' ').replace('-', ' ').strip().title()[:100] or 'Unnamed candidate'
+
+
+def _upload_context():
+    return {
+        'allowed_extensions': ', '.join(e.lstrip('.').upper() for e in ALLOWED_EXTENSIONS),
+        'accept': ','.join(ALLOWED_EXTENSIONS),
+        'max_mb': MAX_FILE_MB,
+        'max_files': MAX_FILES,
+    }
+
+
+def _store_and_parse(user, batch, files):
+    """Save each file, create its Resume row and run extraction. Returns how many need attention."""
+    skills = list(Skill.objects.all())
+    resumes = []
+    for f in files:
+        stored_path = default_storage.save(f'resumes/{user.pk}/{f.name}', f, max_length=255)
+        resumes.append(Resume.objects.create(
+            batch=batch,
+            candidate_name=_guess_name(f.name),
+            candidate_email='',
+            file_path=stored_path,
+            status=Resume.Status.UPLOADED,
+        ))
+
+    bad = 0
+    for resume in resumes:
+        parse_resume(resume, skills)
+        resume.refresh_from_db(fields=['status'])
+        if resume.status in [Resume.Status.REJECTED, Resume.Status.FAILED]:
+            bad += 1
+    return bad
+
+
+def _refresh_batch_status(batch):
+    """Recompute the batch status from its resumes (used after adding or removing resumes)."""
+    total = batch.resumes.count()
+    if not total:
+        return
+    bad = batch.resumes.filter(status__in=[Resume.Status.REJECTED, Resume.Status.FAILED]).count()
+    if bad == total:
+        batch.status = ResumeBatch.Status.FAILED
+    elif bad:
+        batch.status = ResumeBatch.Status.PARTIALLY_FAILED
+    else:
+        batch.status = ResumeBatch.Status.COMPLETED
+    batch.save(update_fields=['status'])
 
 
 @login_required
@@ -72,36 +120,10 @@ def upload_view(request):
         form = UploadBatchForm(request.POST, request.FILES)
         if form.is_valid():
             files = form.cleaned_data['files']
-            skills = list(Skill.objects.all())
-            resumes = []
-            bad = 0
-            
             with transaction.atomic():
                 batch = ResumeBatch.objects.create(user=request.user, batch_name=form.cleaned_data['batch_name'])
-                for f in files:
-                    stored_path = default_storage.save(f'resumes/{request.user.pk}/{f.name}', f, max_length=255)
-                    resume = Resume.objects.create(
-                        batch=batch,
-                        candidate_name=_guess_name(f.name),
-                        candidate_email='',
-                        file_path=stored_path,
-                        status=Resume.Status.UPLOADED,
-                    )
-                    resumes.append(resume)
-
-                for resume in resumes:
-                    parse_resume(resume, skills)
-                    resume.refresh_from_db(fields=['status'])
-                    if resume.status in [Resume.Status.REJECTED, Resume.Status.FAILED]:
-                        bad += 1
-
-                if bad == len(files):
-                    batch.status = ResumeBatch.Status.FAILED
-                elif bad > 0:
-                    batch.status = ResumeBatch.Status.PARTIALLY_FAILED
-                else:
-                    batch.status = ResumeBatch.Status.COMPLETED
-                batch.save(update_fields=['status'])
+                bad = _store_and_parse(request.user, batch, files)
+                _refresh_batch_status(batch)
 
             messages.success(
                 request,
@@ -112,13 +134,7 @@ def upload_view(request):
     else:
         form = UploadBatchForm(initial={'batch_name': f'Batch {timezone.localdate():%b %d, %Y}'})
 
-    return render(request, 'resumes/upload.html', {
-        'form': form,
-        'allowed_extensions': ', '.join(e.lstrip('.').upper() for e in ALLOWED_EXTENSIONS),
-        'accept': ','.join(ALLOWED_EXTENSIONS),
-        'max_mb': MAX_FILE_MB,
-        'max_files': MAX_FILES,
-    })
+    return render(request, 'resumes/upload.html', {'form': form, **_upload_context()})
 
 
 @login_required
@@ -172,25 +188,6 @@ def batch_delete_view(request, pk):
 
 @login_required
 @require_POST
-def resume_bulk_delete_view(request, pk):
-    # Use the same ownership lookup your batch_detail_view uses (e.g. add user=request.user)
-    batch = get_object_or_404(ResumeBatch, pk=pk)
-
-    ids = [i for i in request.POST.getlist('resumes') if i.isdigit()]
-    if not ids:
-        messages.warning(request, 'Select at least one resume to remove.')
-        return redirect('resumes:batch_detail', pk=batch.pk)
-
-    # Filtering by batch means ids from another batch are ignored, not deleted
-    resumes = Resume.objects.filter(batch=batch, pk__in=ids)
-    count = resumes.count()
-    resumes.delete()
-
-    messages.success(request, f'Removed {count} resume{"" if count == 1 else "s"} from “{batch.batch_name}”.')
-    return redirect('resumes:batch_detail', pk=batch.pk)
-
-@login_required
-@require_POST
 def batch_bulk_delete_view(request):
     ids = [i for i in request.POST.getlist('batches') if i.isdigit()]
     batches = ResumeBatch.objects.filter(user=request.user, pk__in=ids)
@@ -204,6 +201,68 @@ def batch_bulk_delete_view(request):
         default_storage.delete(path)
     messages.success(request, f'Deleted {count} batch{"" if count == 1 else "es"} and their resumes.')
     return redirect('resumes:batch_list')
+
+
+@login_required
+@require_POST
+def batch_rename_view(request, pk):
+    batch = get_object_or_404(ResumeBatch, pk=pk, user=request.user)
+    form = RenameBatchForm(request.POST)
+    if form.is_valid():
+        batch.batch_name = form.cleaned_data['batch_name']
+        batch.save(update_fields=['batch_name'])
+        messages.success(request, 'Batch renamed.')
+    else:
+        messages.error(request, 'Enter a batch name of up to 100 characters.')
+    return redirect('resumes:batch_detail', pk=batch.pk)
+
+
+@login_required
+def batch_add_resumes_view(request, pk):
+    batch = get_object_or_404(ResumeBatch, pk=pk, user=request.user)
+    if request.method == 'POST':
+        form = AddResumesForm(request.POST, request.FILES)
+        if form.is_valid():
+            files = form.cleaned_data['files']
+            existing = batch.resumes.count()
+            if existing + len(files) > MAX_FILES:
+                form.add_error('files', f'A batch can hold at most {MAX_FILES} resumes; this one already has {existing}.')
+            else:
+                with transaction.atomic():
+                    bad = _store_and_parse(request.user, batch, files)
+                    _refresh_batch_status(batch)
+                messages.success(
+                    request,
+                    f'Added {len(files)} resume{"s" if len(files) != 1 else ""} to "{batch.batch_name}". '
+                    f'{len(files) - bad} read successfully, {bad} need attention.',
+                )
+                return redirect('resumes:batch_detail', pk=batch.pk)
+    else:
+        form = AddResumesForm()
+
+    return render(request, 'resumes/add_resumes.html', {'batch': batch, 'form': form, **_upload_context()})
+
+
+@login_required
+@require_POST
+def resume_bulk_delete_view(request, pk):
+    batch = get_object_or_404(ResumeBatch, pk=pk, user=request.user)
+    ids = [i for i in request.POST.getlist('resumes') if i.isdigit()]
+    # Filtering by batch means ids from another batch are ignored, not deleted
+    resumes = Resume.objects.filter(batch=batch, pk__in=ids)
+    count = resumes.count()
+    if not count:
+        messages.warning(request, 'Select at least one resume to remove.')
+        return redirect('resumes:batch_detail', pk=batch.pk)
+
+    stored_paths = list(resumes.values_list('file_path', flat=True))
+    resumes.delete()  # parsed entries and scores cascade
+    for path in stored_paths:
+        default_storage.delete(path)
+    _refresh_batch_status(batch)
+    messages.success(request, f'Removed {count} resume{"" if count == 1 else "s"} from "{batch.batch_name}".')
+    return redirect('resumes:batch_detail', pk=batch.pk)
+
 
 @login_required
 def resume_detail_view(request, pk):

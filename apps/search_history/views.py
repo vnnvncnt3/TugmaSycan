@@ -135,3 +135,17 @@ def delete_view(request, pk):
     search.delete()  # its candidate scores and breakdowns are deleted with it
     messages.success(request, 'Screening deleted.')
     return redirect('search_history:history')
+
+
+@login_required
+@require_POST
+def bulk_delete_view(request):
+    ids = [i for i in request.POST.getlist('searches') if i.isdigit()]
+    searches = SearchHistory.objects.filter(user=request.user, pk__in=ids)
+    count = searches.count()
+    if not count:
+        messages.warning(request, 'Select at least one screening to delete.')
+    else:
+        searches.delete()  # candidate scores and breakdowns go with them
+        messages.success(request, f'Deleted {count} screening{"" if count == 1 else "s"}.')
+    return redirect('search_history:history')
