@@ -21,13 +21,19 @@
   <section class="panel panel--flush">
     <form class="toolbar" method="get" role="search">
       <div class="chip-row" role="group" aria-label="Filter by status">
-        <a class="chip {% if not current_status %}chip--active{% endif %}" href="?{% if q %}q={{ q|urlencode }}{% endif %}">All</a>
+        <a class="chip {% if not current_status %}chip--active{% endif %}" href="?{% if q %}q={{ q|urlencode }}{% endif %}{% if current_screened %}&amp;screened={{ current_screened }}{% endif %}">All</a>
         {% for code, label in status_choices %}
-          <a class="chip {% if current_status == code %}chip--active{% endif %}" href="?status={{ code }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}">{{ label }}</a>
+          <a class="chip {% if current_status == code %}chip--active{% endif %}" href="?status={{ code }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if current_screened %}&amp;screened={{ current_screened }}{% endif %}">{{ label }}</a>
         {% endfor %}
+      </div>
+      <div class="chip-row" role="group" aria-label="Filter by screening">
+        <a class="chip {% if not current_screened %}chip--active{% endif %}" href="?{% if current_status %}status={{ current_status }}{% endif %}{% if q %}&amp;q={{ q|urlencode }}{% endif %}">Any screening</a>
+        <a class="chip {% if current_screened == 'yes' %}chip--active{% endif %}" href="?screened=yes{% if current_status %}&amp;status={{ current_status }}{% endif %}{% if q %}&amp;q={{ q|urlencode }}{% endif %}">Screened</a>
+        <a class="chip {% if current_screened == 'no' %}chip--active{% endif %}" href="?screened=no{% if current_status %}&amp;status={{ current_status }}{% endif %}{% if q %}&amp;q={{ q|urlencode }}{% endif %}">Not screened yet</a>
       </div>
       <div class="toolbar-end">
         {% if current_status %}<input type="hidden" name="status" value="{{ current_status }}">{% endif %}
+        {% if current_screened %}<input type="hidden" name="screened" value="{{ current_screened }}">{% endif %}
         <label class="visually-hidden" for="batch-search">Search batches</label>
         <input type="search" id="batch-search" name="q" value="{{ q }}" placeholder="Search batch name">
         <button type="submit" class="btn btn--secondary btn--sm">Search</button>

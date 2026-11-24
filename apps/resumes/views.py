@@ -5,11 +5,12 @@ from django.contrib.auth.decorators import login_required
 from django.core.files.storage import default_storage
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, Q, Subquery
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from apps.scoring.models import CandidateScore
 from apps.skills.models import Skill
 from .extraction import parse_resume
 from .forms import ALLOWED_EXTENSIONS, MAX_FILE_MB, MAX_FILES, AddResumesForm, RenameBatchForm, UploadBatchForm
@@ -103,14 +104,29 @@ def batch_list_view(request):
     if q:
         batches = batches.filter(batch_name__icontains=q)
 
+    # SUBQUERY: the inner query lists the batches that appear in this user's saved screenings;
+    # the outer query keeps (or excludes) the batches whose id is in that list.
+    screened = request.GET.get('screened', '')
+    screened_batch_ids = (
+        CandidateScore.objects.filter(search_history__user=request.user)
+        .values('resume__batch_id')
+    )
+    if screened == 'yes':
+        batches = batches.filter(pk__in=Subquery(screened_batch_ids))
+    elif screened == 'no':
+        batches = batches.exclude(pk__in=Subquery(screened_batch_ids))
+    else:
+        screened = ''
+
     page_obj = Paginator(batches, BATCH_PAGE_SIZE).get_page(request.GET.get('page'))
     return render(request, 'resumes/batch_list.html', {
         'page_obj': page_obj,
         'status_choices': ResumeBatch.Status.choices,
         'current_status': status,
+        'current_screened': screened,
         'q': q,
         'querystring': _querystring(request),
-        'has_filters': bool(status or q),
+        'has_filters': bool(status or q or screened),
     })
 
 
