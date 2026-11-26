@@ -20,7 +20,7 @@
       <p class="page-subtext">Data extracted from this resume. Review it before relying on any score.</p>
     </div>
     <div class="page-actions">
-      <label class="switch" title="Hides names, emails and file names on this page">
+      <label class="switch" title="Hides names, emails, file names, schools and gendered words on this page">
         <input type="checkbox" data-fair-toggle {% if fair_default %}checked{% endif %}>
         <span class="switch-track" aria-hidden="true"></span>
         <span>Fair Review</span>
@@ -54,13 +54,13 @@
             {% for item in experience %}
               <li class="entry">
                 <p class="entry-title">{{ item.title }} · {{ item.company }}</p>
-                <p class="entry-meta">{{ item.start_date|date:"M Y"|default:"?" }} – {{ item.end_date|date:"M Y"|default:"Present" }}</p>
+                <p class="entry-meta">{% if item.end_date == item.start_date %}{{ item.start_date|date:"M Y" }}{% else %}{{ item.start_date|date:"M Y"|default:"?" }} – {{ item.end_date|date:"M Y"|default:"Present" }}{% endif %}</p>
                 {% if item.description %}<p class="entry-text">{{ item.description }}</p>{% endif %}
               </li>
             {% endfor %}
           </ul>
         {% else %}
-          <p class="field-hint">Not extracted. This version reads skills only.</p>
+          <p class="field-hint">Nothing was found. Resumes with unusual layouts may not be readable.</p>
         {% endif %}
       </section>
 
@@ -71,12 +71,12 @@
             {% for item in education %}
               <li class="entry">
                 <p class="entry-title">{{ item.degree }}{% if item.field_of_study %}, {{ item.field_of_study }}{% endif %}</p>
-                <p class="entry-meta">{{ item.institution }} · {{ item.start_date|date:"Y"|default:"?" }} – {{ item.end_date|date:"Y"|default:"Present" }}</p>
+                <p class="entry-meta"><span class="pii-real">{{ item.institution }}</span><span class="pii-mask">School hidden</span>{% if item.end_date %} · {{ item.end_date|date:"Y" }}{% endif %}</p>
               </li>
             {% endfor %}
           </ul>
         {% else %}
-          <p class="field-hint">Not extracted. This version reads skills only.</p>
+          <p class="field-hint">Nothing was found. Resumes with unusual layouts may not be readable.</p>
         {% endif %}
       </section>
 
@@ -92,7 +92,7 @@
             {% endfor %}
           </ul>
         {% else %}
-          <p class="field-hint">Not extracted. This version reads skills only.</p>
+          <p class="field-hint">Nothing was found. Resumes with unusual layouts may not be readable.</p>
         {% endif %}
       </section>
 
@@ -100,7 +100,7 @@
         <summary>Extracted text</summary>
         {% if resume.raw_text %}
           <pre class="raw-text pii-real">{{ resume.raw_text }}</pre>
-          <p class="pii-mask field-hint" style="margin-top:16px">Hidden while Fair Review is on.</p>
+          <pre class="raw-text pii-mask">{{ masked_text }}</pre>
         {% else %}
           <p class="field-hint" style="margin-top:12px">No text extracted yet.</p>
         {% endif %}

@@ -297,6 +297,7 @@ textarea:focus-visible, summary:focus-visible {
 .pii-mask { display: none; color: var(--slate-gray); font-style: italic; }
 .fair-on .pii-real { display: none; }
 .fair-on .pii-mask { display: inline; }
+.fair-on pre.pii-mask { display: block; font-style: normal; color: inherit; }
 
 /* ---------- Toasts ------------------------------------------------------ */
 .toasts { margin-bottom: 20px; }

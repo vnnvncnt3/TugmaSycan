@@ -15,6 +15,7 @@ from apps.skills.models import Skill
 from .extraction import parse_resume
 from .forms import ALLOWED_EXTENSIONS, MAX_FILE_MB, MAX_FILES, AddResumesForm, RenameBatchForm, UploadBatchForm
 from .models import Resume, ResumeBatch
+from .sections import anonymize_text, detect_name
 from apps.user_settings.utils import fair_review_default
 
 BATCH_PAGE_SIZE = 10
@@ -284,11 +285,18 @@ def resume_bulk_delete_view(request, pk):
 def resume_detail_view(request, pk):
     resume = get_object_or_404(Resume.objects.select_related('batch'), pk=pk, batch__user=request.user)
     resume.file_name = os.path.basename(resume.file_path)
+    education = list(resume.education_entries.order_by(F('end_date').desc(nulls_first=True), '-start_date'))
+    masked_text = anonymize_text(
+        resume.raw_text,
+        names=[resume.candidate_name, detect_name(resume.raw_text)],
+        schools=[e.institution for e in education],
+    )
     return render(request, 'resumes/resume_detail.html', {
         'resume': resume,
+        'masked_text': masked_text,
         'resume_skills': resume.resume_skills.select_related('skill').order_by('skill__skill_name'),
         'experience': resume.experience_entries.order_by(F('end_date').desc(nulls_first=True), '-start_date'),
-        'education': resume.education_entries.order_by(F('end_date').desc(nulls_first=True), '-start_date'),
+        'education': education,
         'certifications': resume.certifications.order_by('-date_obtained'),
         'fair_default': fair_review_default(request.user),
     })
