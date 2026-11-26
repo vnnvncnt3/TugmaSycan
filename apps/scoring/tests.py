@@ -1,9 +1,10 @@
-﻿from decimal import Decimal
+﻿from datetime import date
+from decimal import Decimal
 
 from django.test import TestCase
 
 from apps.job_requirements.models import JobRequirement, RequirementCriterion
-from apps.resumes.models import Resume, ResumeBatch, ResumeSkill
+from apps.resumes.models import Experience, Resume, ResumeBatch, ResumeSkill
 from apps.search_history.models import SearchHistory
 from apps.skills.models import Skill
 from apps.users.models import User
@@ -64,3 +65,17 @@ class ScoreBatchesTests(TestCase):
         score_batches(self.search, [self.batch])
         _, rank_by_id = build_ranking(self.search.candidate_scores.all())
         self.assertEqual(sorted(rank_by_id.values()), [1, 2, 2])
+
+    def test_experience_met_when_date_ranges_cover_the_minimum_years(self):
+        resume = self.make_resume('fran', skills=[self.python, self.django_skill])
+        Experience.objects.create(resume=resume, company='Acme', title='Django developer',
+                                  start_date=date(2020, 1, 1), end_date=date(2023, 1, 1))
+        score_batches(self.search, [self.batch])
+        self.assertEqual(CandidateScore.objects.get().total_score, Decimal('100.00'))
+
+    def test_experience_partial_when_date_ranges_are_too_short(self):
+        resume = self.make_resume('gus', skills=[self.python, self.django_skill])
+        Experience.objects.create(resume=resume, company='Acme', title='Django developer',
+                                  start_date=date(2022, 1, 1), end_date=date(2023, 1, 1))
+        score_batches(self.search, [self.batch])
+        self.assertEqual(CandidateScore.objects.get().total_score, Decimal('75.00'))

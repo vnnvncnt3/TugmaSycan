@@ -3,6 +3,7 @@ from django.db import transaction
 from apps.job_requirements.models import RequirementCriterion
 from apps.resumes.extraction import find_skills
 from apps.resumes.models import Resume, ResumeSkill
+from apps.resumes.sections import years_of_experience
 from .models import CandidateScore, MatchBreakdown
 
 Status = MatchBreakdown.Status
@@ -13,7 +14,9 @@ POINTS = {
 }
 
 def score_batches(search_history, batches):
-    """Rule-based: Met = skill found in the resume. An Experience criterion with minimum years is only Partial, because years are not verified. total = (met + 0.5 * partial) / criteria * 100."""
+    """Rule-based: Met = skill found in the resume. An Experience criterion with minimum years is Met only when the
+    resume's date ranges that mention the skill add up to at least that many years, otherwise Partial.
+    total = (met + 0.5 * partial) / criteria * 100."""
     criteria = list(search_history.job_requirement.criteria.select_related("skill"))
     if not criteria:
         return 0
@@ -22,7 +25,7 @@ def score_batches(search_history, batches):
     resumes = Resume.objects.filter(
         batch__in=batches,
         status__in=[Resume.Status.PARSED, Resume.Status.SCORED]
-    ).prefetch_related("resume_skills")
+    ).prefetch_related("resume_skills", "experience_entries")
 
     scored = 0
     with transaction.atomic():
@@ -42,7 +45,8 @@ def score_batches(search_history, batches):
                 if c.skill_id not in have:
                     status = Status.MISSING
                 elif c.criterion_type == RequirementCriterion.CriterionType.EXPERIENCE and c.min_years:
-                    status = Status.PARTIAL
+                    years = years_of_experience(resume.experience_entries.all(), c.skill.skill_name)
+                    status = Status.MET if years >= c.min_years else Status.PARTIAL
                 else:
                     status = Status.MET
 
