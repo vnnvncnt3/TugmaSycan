@@ -6,6 +6,7 @@ from docx import Document
 from pypdf import PdfReader
 
 from .models import Resume, ResumeSkill
+from .sections import clean_text, save_sections
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 MIN_TEXT_CHARS = 30   # fewer than this usually means a scanned PDF with no text layer
@@ -46,9 +47,11 @@ def parse_resume(resume, skills):
         resume.status = Resume.Status.REJECTED
         resume.save(update_fields=["status"])
         return
+    text = clean_text(text)
     match = EMAIL_RE.search(text)
     resume.raw_text = text
     resume.candidate_email = match.group(0)[:100] if match else ""
     resume.status = Resume.Status.PARSED
     resume.save(update_fields=["raw_text", "candidate_email", "status"])
     ResumeSkill.objects.bulk_create(ResumeSkill(resume=resume, skill=s) for s in find_skills(text, skills))
+    save_sections(resume)
