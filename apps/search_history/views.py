@@ -94,6 +94,7 @@ def detail_view(request, pk):
     stats = all_scores.aggregate(total=Count('pk'), top=Max('total_score'), average=Avg('total_score'))
     _, rank_by_id = build_ranking(all_scores)
 
+    # resume batch is included in the select_related so that we can display the batch name in the results table without extra queries.
     scores = all_scores.select_related('resume__batch').order_by('-total_score', 'resume__candidate_name', 'pk')
     if q:
         scores = scores.filter(Q(resume__candidate_name__icontains=q) | Q(resume__candidate_email__icontains=q))
