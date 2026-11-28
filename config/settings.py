@@ -12,24 +12,29 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import os
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
-# Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
-
-# Load environment variables from .env file
 load_dotenv(BASE_DIR / ".env")
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
+def get_required_env(name):
+    value = os.environ.get(name)
+    if not value:
+        raise ImproperlyConfigured(f"Missing environment variable {name}. Add it to your .env file (see .env.example).")
+    return value
+
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-cf=1)%!&$f%t(9(!dn9ng$z+6aa%_y2iv==0j%i1!skpcrnxr!'
+SECRET_KEY = get_required_env("DJANGO_SECRET_KEY")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get("DJANGO_DEBUG", "False") == "True"
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()]
 
 
 # Application definition
@@ -93,12 +98,13 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # config/settings.py
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.postgresql", 
-        "NAME": "postgres",                        
-        "USER": "postgres.gkeyxrxnoofpsdfitxgj",                       
-        "PASSWORD": "ymFNQbde8HQBRDUR",     
-        "HOST": "aws-0-ap-northeast-2.pooler.supabase.com", 
-        "PORT": "5432",                         
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.environ.get("DB_NAME", "postgres"),
+        "USER": get_required_env("DB_USER"),
+        "PASSWORD": get_required_env("DB_PASSWORD"),
+        "HOST": get_required_env("DB_HOST"),
+        "PORT": os.environ.get("DB_PORT", "5432"),
+        "OPTIONS": {"sslmode": "require"},
     }
 }
 
