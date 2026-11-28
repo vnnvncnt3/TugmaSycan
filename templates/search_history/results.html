@@ -21,6 +21,10 @@
         <span class="switch-track" aria-hidden="true"></span>
         <span>Fair Review</span>
       </label>
+      {% if stats.total %}
+        <a class="btn btn--secondary" data-export-link href="{% url 'search_history:export' search.pk %}?type={{ export_type }}">Export {{ export_type|upper }}</a>
+        <a class="link" data-export-link href="{% url 'search_history:export' search.pk %}?type={{ other_export_type }}">or {{ other_export_type|upper }}</a>
+      {% endif %}
       <a class="btn btn--secondary" href="{% url 'search_history:run' %}?requirement={{ requirement.pk }}">Run again</a>
       <form method="post" action="{% url 'search_history:delete' search.pk %}" data-confirm="Delete this screening and all of its results? This cannot be undone.">
         {% csrf_token %}

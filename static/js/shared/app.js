@@ -80,6 +80,20 @@ document.addEventListener('DOMContentLoaded', () => {
     box.addEventListener('change', () => scope.classList.toggle('fair-on', box.checked));
   });
 
+  /* Export links follow the Fair Review switch, so the file matches what is on screen */
+  const exportLinks = document.querySelectorAll('[data-export-link]');
+  const exportFairToggle = document.querySelector('[data-fair-toggle]');
+  if (exportLinks.length && exportFairToggle) {
+    const syncExportLinks = () => {
+      exportLinks.forEach((link) => {
+        const url = new URL(link.href, window.location.origin);
+        url.searchParams.set('fair', exportFairToggle.checked ? '1' : '0');
+        link.href = url.pathname + url.search;
+      });
+    };
+    exportFairToggle.addEventListener('change', syncExportLinks);
+    syncExportLinks();
+  }
 
   /* Bulk select: a toggle button reveals the checkbox column and the action bar.
      The confirm prompt comes from the generic form[data-confirm] handler below. */

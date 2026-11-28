@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Avg, Count, Max, Q
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
@@ -10,8 +11,9 @@ from apps.resumes.models import ResumeBatch
 from apps.scoring.models import MatchBreakdown
 from apps.scoring.ranking import build_ranking
 from apps.scoring.services import score_batches
-from apps.user_settings.utils import fair_review_default
+from apps.user_settings.utils import default_export_format, fair_review_default
 
+from .exports import EXPORT_TYPES, build_csv, build_pdf, export_filename
 from .forms import RunScreeningForm
 from .models import SearchHistory
 
@@ -85,6 +87,7 @@ def run_view(request):
         'has_requirements': form.fields['requirement'].queryset.exists(),
     })
 
+
 @login_required
 def detail_view(request, pk):
     search = get_object_or_404(SearchHistory.objects.select_related('job_requirement'), pk=pk, user=request.user)
@@ -94,7 +97,6 @@ def detail_view(request, pk):
     stats = all_scores.aggregate(total=Count('pk'), top=Max('total_score'), average=Avg('total_score'))
     _, rank_by_id = build_ranking(all_scores)
 
-    # resume batch is included in the select_related so that we can display the batch name in the results table without extra queries.
     scores = all_scores.select_related('resume__batch').order_by('-total_score', 'resume__candidate_name', 'pk')
     if q:
         scores = scores.filter(Q(resume__candidate_name__icontains=q) | Q(resume__candidate_email__icontains=q))
@@ -126,7 +128,34 @@ def detail_view(request, pk):
         'q': q,
         'querystring': _querystring(request),
         'fair_default': fair_review_default(request.user),
+        'export_type': default_export_format(request.user),
+        'other_export_type': 'pdf' if default_export_format(request.user) == 'csv' else 'csv',
     })
+
+
+@login_required
+def export_view(request, pk):
+    search = get_object_or_404(SearchHistory.objects.select_related('job_requirement'), pk=pk, user=request.user)
+    file_type = request.GET.get('type') or default_export_format(request.user)
+    if file_type not in EXPORT_TYPES:
+        return HttpResponseBadRequest('Unknown export type.')
+
+    # Same rule as the page: the Fair Review switch decides, and the saved default applies when it is not sent.
+    fair_param = request.GET.get('fair')
+    fair_review = fair_review_default(request.user) if fair_param is None else fair_param == '1'
+
+    if not search.candidate_scores.exists():
+        messages.warning(request, 'This screening has no results to export.')
+        return redirect('search_history:detail', pk=search.pk)
+
+    if file_type == 'pdf':
+        content, content_type = build_pdf(search, fair_review), 'application/pdf'
+    else:
+        content, content_type = build_csv(search, fair_review), 'text/csv; charset=utf-8'
+
+    response = HttpResponse(content, content_type=content_type)
+    response['Content-Disposition'] = f'attachment; filename="{export_filename(search, file_type)}"'
+    return response
 
 
 @login_required
