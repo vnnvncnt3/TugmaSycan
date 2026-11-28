@@ -13,6 +13,7 @@
 
 .image-placeholder {
   width: 100%;
+  height: auto;
   aspect-ratio: 21 / 10;
   border-radius: 10px;
   object-fit: cover;
