@@ -4,6 +4,9 @@ from .forms import RegisterForm
 
 
 def register_view(request):
+    if request.user.is_authenticated:
+        return redirect('home:home')
+
     if request.method == 'POST':
         form = RegisterForm(request.POST)
         if form.is_valid():
