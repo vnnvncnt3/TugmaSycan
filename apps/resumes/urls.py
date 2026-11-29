@@ -13,4 +13,5 @@ urlpatterns = [
     path('batches/<int:pk>/add/', views.batch_add_resumes_view, name='batch_add_resumes'),
     path('batches/<int:pk>/resumes/delete/', views.resume_bulk_delete_view, name='resume_bulk_delete'),
     path('<int:pk>/', views.resume_detail_view, name='resume_detail'),
+    path('<int:pk>/file/', views.resume_file_view, name='resume_file'),
 ]

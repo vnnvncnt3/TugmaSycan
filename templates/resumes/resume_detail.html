@@ -112,7 +112,7 @@
       <h2 class="panel-title" id="overview-title">Overview</h2>
       <dl class="meta" style="grid-template-columns:1fr">
         <div><dt>Email</dt><dd><span class="pii-real">{{ resume.candidate_email|default:"Not extracted" }}</span><span class="pii-mask">Hidden</span></dd></div>
-        <div><dt>File</dt><dd><span class="pii-real">{{ resume.file_name }}</span><span class="pii-mask">Hidden</span></dd></div>
+        <div><dt>File</dt><dd><span class="pii-real">{{ resume.file_name }}<br>{% if resume.is_pdf %}<a href="{% url 'resumes:resume_file' resume.pk %}" target="_blank" rel="noopener">View</a> · {% endif %}<a href="{% url 'resumes:resume_file' resume.pk %}?download=1">Download</a></span><span class="pii-mask">Hidden</span></dd></div>
         <div><dt>Batch</dt><dd><a class="link" href="{% url 'resumes:batch_detail' resume.batch.pk %}">{{ resume.batch.batch_name }}</a></dd></div>
         <div><dt>Uploaded</dt><dd>{{ resume.batch.upload_at|date:"M j, Y" }}</dd></div>
         <div><dt>Status</dt><dd>{{ resume.get_status_display }}</dd></div>

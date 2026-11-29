@@ -1,4 +1,5 @@
 import os
+import hashlib
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -17,6 +18,7 @@ from .forms import ALLOWED_EXTENSIONS, MAX_FILE_MB, MAX_FILES, AddResumesForm, R
 from .models import Resume, ResumeBatch
 from .sections import anonymize_text, detect_name
 from apps.user_settings.utils import fair_review_default
+from django.http import FileResponse, Http404
 
 BATCH_PAGE_SIZE = 10
 RESUME_PAGE_SIZE = 20
@@ -44,17 +46,56 @@ def _upload_context():
     }
 
 
+def _file_hash(uploaded):
+    """SHA-256 of the file's content, so the same resume is recognised even when it is renamed."""
+    digest = hashlib.sha256()
+    for chunk in uploaded.chunks():
+        digest.update(chunk)
+    uploaded.seek(0)
+    return digest.hexdigest()
+
+
+def _find_duplicates(user, files, hashes):
+    """Names of files whose content was already uploaded by this user, or appears twice in this upload."""
+    known = {
+        r.file_hash: r
+        for r in Resume.objects.filter(batch__user=user, file_hash__in=hashes).select_related('batch')
+    }
+    duplicates, seen = [], set()
+    for uploaded, digest in zip(files, hashes):
+        earlier = known.get(digest)
+        if earlier:
+            duplicates.append(f'{uploaded.name} (already in "{earlier.batch.batch_name}")')
+        elif digest in seen:
+            duplicates.append(f'{uploaded.name} (listed twice in this upload)')
+        seen.add(digest)
+    return duplicates
+
+
+def _duplicate_warning(duplicates):
+    shown = '; '.join(duplicates[:5])
+    extra = f' and {len(duplicates) - 5} more' if len(duplicates) > 5 else ''
+    return f'Possible duplicates were saved too: {shown}{extra}. You can remove them from the batch page.'
+
+
 def _store_and_parse(user, batch, files):
-    """Save each file, create its Resume row and run extraction. Returns how many need attention."""
+    """Save each file, create its Resume row and run extraction.
+
+    Returns (how many need attention, a list of possible duplicates).
+    """
+    hashes = [_file_hash(f) for f in files]
+    duplicates = _find_duplicates(user, files, hashes)
+
     skills = list(Skill.objects.all())
     resumes = []
-    for f in files:
+    for f, digest in zip(files, hashes):
         stored_path = default_storage.save(f'resumes/{user.pk}/{f.name}', f, max_length=255)
         resumes.append(Resume.objects.create(
             batch=batch,
             candidate_name=_guess_name(f.name),
             candidate_email='',
             file_path=stored_path,
+            file_hash=digest,
             status=Resume.Status.UPLOADED,
         ))
 
@@ -64,7 +105,7 @@ def _store_and_parse(user, batch, files):
         resume.refresh_from_db(fields=['status'])
         if resume.status in [Resume.Status.REJECTED, Resume.Status.FAILED]:
             bad += 1
-    return bad
+    return bad, duplicates
 
 
 def _refresh_batch_status(batch):
@@ -139,14 +180,18 @@ def upload_view(request):
             files = form.cleaned_data['files']
             with transaction.atomic():
                 batch = ResumeBatch.objects.create(user=request.user, batch_name=form.cleaned_data['batch_name'])
-                bad = _store_and_parse(request.user, batch, files)
+                bad, duplicates = _store_and_parse(request.user, batch, files)
                 _refresh_batch_status(batch)
 
+            if duplicates:
+                messages.warning(request, _duplicate_warning(duplicates))    
+                
             messages.success(
                 request,
                 f'Saved {len(files)} resume{"s" if len(files) != 1 else ""} to "{batch.batch_name}". '
                 f'{len(files) - bad} read successfully, {bad} need attention.',
             )
+
             return redirect('resumes:batch_detail', pk=batch.pk)
     else:
         form = UploadBatchForm(initial={'batch_name': f'Batch {timezone.localdate():%b %d, %Y}'})
@@ -246,8 +291,12 @@ def batch_add_resumes_view(request, pk):
                 form.add_error('files', f'A batch can hold at most {MAX_FILES} resumes; this one already has {existing}.')
             else:
                 with transaction.atomic():
-                    bad = _store_and_parse(request.user, batch, files)
+                    bad, duplicates = _store_and_parse(request.user, batch, files)
                     _refresh_batch_status(batch)
+
+                if duplicates:
+                    messages.warning(request, _duplicate_warning(duplicates))
+
                 messages.success(
                     request,
                     f'Added {len(files)} resume{"s" if len(files) != 1 else ""} to "{batch.batch_name}". '
@@ -280,11 +329,26 @@ def resume_bulk_delete_view(request, pk):
     messages.success(request, f'Removed {count} resume{"" if count == 1 else "s"} from "{batch.batch_name}".')
     return redirect('resumes:batch_detail', pk=batch.pk)
 
+@login_required
+def resume_file_view(request, pk):
+    """The original uploaded file: a PDF opens in the browser, a Word file downloads."""
+    resume = get_object_or_404(Resume, pk=pk, batch__user=request.user)
+    if not default_storage.exists(resume.file_path):
+        raise Http404('The original file is no longer stored.')
+
+    name = os.path.basename(resume.file_path)
+    is_pdf = name.lower().endswith('.pdf')
+    show_inline = is_pdf and request.GET.get('download') != '1'
+    response = FileResponse(default_storage.open(resume.file_path, 'rb'), as_attachment=not show_inline, filename=name)
+    response['Content-Type'] = 'application/pdf' if is_pdf else 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 @login_required
 def resume_detail_view(request, pk):
     resume = get_object_or_404(Resume.objects.select_related('batch'), pk=pk, batch__user=request.user)
     resume.file_name = os.path.basename(resume.file_path)
+    resume.is_pdf = resume.file_name.lower().endswith('.pdf')
     education = list(resume.education_entries.order_by(F('end_date').desc(nulls_first=True), '-start_date'))
     masked_text = anonymize_text(
         resume.raw_text,

@@ -39,6 +39,7 @@ class Resume(models.Model):
     candidate_name = models.CharField(max_length=100)
     candidate_email = models.CharField(max_length=100)
     file_path = models.CharField(max_length=255)
+    file_hash = models.CharField(max_length=64, blank=True, db_index=True)
     raw_text = models.TextField(blank=True)
     status = models.CharField(max_length=2, choices=Status.choices, default=Status.UPLOADED)
 
