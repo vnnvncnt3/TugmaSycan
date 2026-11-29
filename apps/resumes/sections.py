@@ -35,6 +35,9 @@ def clean_text(text):
     for bad, good in MOJIBAKE.items():
         text = text.replace(bad, good)
     text = JUNK_RE.sub(' ', text)
+    # Bullets often come out as control or private-use characters (for example '\x7f' or U+F0B7).
+    text = re.sub(r'(?m)(^|\s)[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\uf000-\uf8ff]+[ \t]*', lambda m: m.group(1) + '\u2022 ', text)
+    text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', text)
     return text.replace('\u200b', '')
 
 
@@ -107,12 +110,13 @@ OTHER_HEADINGS = {
 }
 
 
+_ALL_HEADINGS = EXPERIENCE_HEADINGS | EDUCATION_HEADINGS | CERTIFICATION_HEADINGS | OTHER_HEADINGS
 HEADING_ALTERNATION = '|'.join(re.escape(h) for h in sorted(
-    EXPERIENCE_HEADINGS | EDUCATION_HEADINGS | CERTIFICATION_HEADINGS | OTHER_HEADINGS, key=len, reverse=True))
+    _ALL_HEADINGS | {h.replace(' and ', ' & ') for h in _ALL_HEADINGS}, key=len, reverse=True))
 
 
 def _heading_key(line):
-    text = line.strip().rstrip(':').strip().lower()
+    text = re.sub(r'\s+', ' ', line.strip().rstrip(':').strip().lower().replace('&', ' and '))
     if len(text) > 40:
         return None
     if text in EXPERIENCE_HEADINGS:
@@ -142,7 +146,8 @@ def split_sections(lines):
 
 LOCATION_END_RE = re.compile(r'\b(?:State|USA)\b')
 COMPANY_SPLIT_RE = re.compile(r'\s+[-–—|]\s+|\s{2,}|\bCity\b|,')
-SEPARATORS_RE = re.compile(r'^[\s,:;\-–—|•]+|[\s,:;\-–—|•]+$')
+SEPARATORS_RE = re.compile(r'^[\s,:;\-–—|•·▪]+|[\s,:;\-–—|•·▪]+$')
+BULLET_RE = re.compile(r'^\s*[•·▪▫◦‣*\-–—]\s+')
 
 
 def _tidy(text, limit=100):
@@ -198,6 +203,9 @@ def _headers_in_line(line):
 
         if pending_title.strip():
             title, company = pending_title, _company_from(header_part)
+            pipe_parts = [part.strip() for part in pending_title.split('|') if part.strip()]
+            if len(pipe_parts) > 1:
+                title, company = pipe_parts[0], _company_from(pipe_parts[1])
         else:
             # "2018 - 2020 Software Engineer, Acme": title and company follow the dates
             pieces = re.split(r'\s+[-–—|]\s+|,', between.strip(), maxsplit=2)
@@ -227,41 +235,70 @@ def _single_date_header(line):
     return _new_entry(title, _company_from(header_part), start, start, tail)
 
 
+def _is_header_like(line):
+    """A short plain line (no bullet, no full sentence) that could be a job title or a company name."""
+    words = line.split()
+    is_sentence = line.rstrip().endswith('.') and len(words) > 5   # 'Acme Software Inc.' is a name, not a sentence
+    return not BULLET_RE.match(line) and len(line) <= 60 and len(words) <= 8 and not is_sentence \
+        and not RANGE_RE.search(line)
+
+
+def _has_job_word(text):
+    return any(word.lower().strip(',.') in JOB_WORDS for word in text.split())
+
+
+def _borrow_header_lines(bucket):
+    """A date range on a line of its own: the title (and company) are the one or two short lines above it."""
+    taken = []
+    while bucket and len(taken) < 2 and _is_header_like(bucket[-1]):
+        taken.insert(0, bucket.pop())
+    if len(taken) == 2 and _has_job_word(taken[1]) and not _has_job_word(taken[0]):
+        taken.reverse()   # "Acme Corp" above "Senior Developer": the job word marks the title
+    title = taken[0] if taken else ''
+    company = _company_from(taken[1]) if len(taken) > 1 else 'Not stated'
+    return title, company
+
+
 def parse_experience(lines):
     entries, current, awaiting_company = [], None, False
+    orphan_lines = []   # lines seen before the first header
     for line in lines:
+        bucket = current['lines'] if current is not None else orphan_lines
         first_range = RANGE_RE.search(line)
         if first_range:
             # Text before the last sentence end belongs to the previous entry's description.
             before = line[:first_range.start()]
             cut = max(before.rfind('. '), before.rfind('; '))
             if cut >= 0:
-                if current is not None:
-                    current['description'] = _tidy(f"{current['description']} {line[:cut + 1]}", MAX_DESCRIPTION_CHARS)
+                bucket.append(line[:cut + 1])
                 line = line[cut + 2:]
         found = _headers_in_line(line)
+        if not found:
+            single = _single_date_header(line)
+            found = [single] if single else []
         if found:
+            standalone = found[0]['title'] == 'Not stated' and found[0]['company'] == 'Not stated'
+            if standalone:
+                title, company = _borrow_header_lines(bucket)
+                if title:
+                    found[0]['title'], found[0]['company'] = _tidy(title) or 'Not stated', company
+            for entry in found:
+                entry['lines'] = [entry['description']] if entry['description'] else []
             entries.extend(found)
             current = found[-1]
-            awaiting_company = current['company'] == 'Not stated'
-            continue
-        single = _single_date_header(line)
-        if single:
-            entries.append(single)
-            current = single
-            awaiting_company = current['company'] == 'Not stated'
+            awaiting_company = current['company'] == 'Not stated' and current['title'] != 'Not stated'
             continue
         if awaiting_company and current is not None:
             awaiting_company = False
-            if len(line) <= 60 and '.' not in line:   # a short line under the header is the company
+            if _is_header_like(line):   # a short line under the header is the company
                 current['company'] = _company_from(line)
                 continue
-        if current is not None and len(current['description']) < MAX_DESCRIPTION_CHARS:
-            line = re.sub(r'^[lo•·▪]\s+(?=[A-Z])', '', line)   # stray bullet characters
-            current['description'] = _tidy(f"{current['description']} {line}", MAX_DESCRIPTION_CHARS)
+        line = BULLET_RE.sub('', re.sub(r'^[lo]\s+(?=[A-Z])', '', line))   # stray bullet characters
+        bucket.append(line)
 
     unique, seen = [], set()
     for entry in entries:
+        entry['description'] = _tidy(' '.join(entry.pop('lines')), MAX_DESCRIPTION_CHARS)
         key = (entry['title'].lower(), entry['start_date'], entry['end_date'])
         if key not in seen:
             seen.add(key)
@@ -300,9 +337,10 @@ def _education_entry(line):
 
     field = ''
     if degree_match:
-        field_text = remainder[:date_match.start()] if date_match else remainder[:inst_in_remainder.start()] if inst_in_remainder else remainder
+        stops = [m.start() for m in (date_match, inst_in_remainder) if m]
+        field_text = remainder[:min(stops)] if stops else remainder
         field = _tidy(re.sub(r'^\s*(?:in\b|:|,)\s*', '', field_text.strip()))
-        if len(field) > 100 or INSTITUTION_RE.search(field):
+        if len(field) > 100:
             field = ''
     if not institution and not degree_match:
         return None
@@ -323,6 +361,7 @@ def parse_education(lines):
             continue
         if entry['degree'] == 'Not stated' and entries and entries[-1]['institution'] == 'Not stated':
             entries[-1]['institution'] = entry['institution']   # school listed on the line below the degree
+            entries[-1]['end_date'] = entries[-1]['end_date'] or entry['end_date']
             continue
         key = (entry['degree'].lower(), entry['institution'].lower(), entry['end_date'])
         if key not in seen:
@@ -337,11 +376,24 @@ CERT_RE = re.compile(r'\b(?:certifications?|certificates?|certified|licen[sc]es?
 CERT_NOUN_FIRST_RE = re.compile(r'^(?:Certifications?|Certificates?|Licen[sc]e)\b', re.IGNORECASE)
 
 
+def _join_wrapped(lines):
+    """Join a line to the one above when it clearly continues it: '(LPT), 2015' under 'Licensed Teacher'."""
+    joined = []
+    for line in lines:
+        continues = joined and (line[0] in '(' or line[0].islower() or re.fullmatch(r'[\d,\s()-]+', line)
+                                or joined[-1].rstrip().endswith((',', ' of', ' and', ' in', '-')))
+        if continues:
+            joined[-1] = f'{joined[-1]} {line}'
+        else:
+            joined.append(line)
+    return joined
+
+
 def parse_certifications(sections):
     """Certification lines from a Certifications section, or anywhere outside Experience."""
     entries, seen = [], set()
-    pool = sections['certifications'] + sections['education'] + sections['other'] + sections['header']
-    explicit = set(sections['certifications'])
+    pool = _join_wrapped(sections['certifications']) + sections['education'] + sections['other'] + sections['header']
+    explicit = set(_join_wrapped(sections['certifications']))
     for index, line in enumerate(pool):
         if line in explicit or (CERT_RE.search(line) and len(line) <= 120):
             if len(line) > 120 or len(line.split()) < 2:
@@ -447,14 +499,22 @@ JOB_WORDS = {
 }
 
 
+NOT_NAMES = {'resume', 'curriculum', 'vitae', 'cv', 'profile', 'biodata', 'personal', 'data', 'information', 'summary'}
+
+
+def _looks_like_name_word(word):
+    letters = word.replace("'", '').replace('’', '').replace('-', '')
+    return letters.isalpha() and word[0].isupper() and (word[1:].islower() or word.isupper())
+
+
 def detect_name(text):
     """A likely name from the first few lines (two to four Title Case words), or ''."""
     for line in to_lines(text)[:5]:
         if _heading_key(line):
             continue
         words = line.split()
-        if 2 <= len(words) <= 4 and all(re.fullmatch(r"[A-Z][a-z'’-]+", w) for w in words) \
-                and not any(w.lower() in JOB_WORDS for w in words):
+        if 2 <= len(words) <= 4 and all(_looks_like_name_word(w) for w in words) \
+                and not any(w.lower() in JOB_WORDS | NOT_NAMES for w in words):
             return line
     return ''
 
