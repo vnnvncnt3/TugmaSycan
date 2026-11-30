@@ -5,6 +5,7 @@ from apps.user_settings.utils import fair_review_default
 
 from apps.job_requirements.models import RequirementCriterion
 from apps.resumes.sections import years_of_experience
+from apps.skills.utils import skill_terms
 
 from .models import CandidateScore, MatchBreakdown
 from .ranking import build_ranking
@@ -18,14 +19,14 @@ def candidate_detail_view(request, pk):
         search_history__user=request.user,
     )
     items = list(
-        score.breakdown_items.select_related('criterion__skill')
+        score.breakdown_items.select_related('criterion__skill').prefetch_related('criterion__skill__aliases')
         .order_by('criterion__criterion_type', 'criterion__skill__skill_name')
     )
     entries = list(score.resume.experience_entries.all())
     for item in items:
         is_experience = item.criterion.criterion_type == RequirementCriterion.CriterionType.EXPERIENCE
         item.years_found = (
-            years_of_experience(entries, item.criterion.skill.skill_name)
+            years_of_experience(entries, skill_terms(item.criterion.skill))
             if is_experience and item.criterion.min_years else None
         )
     counts = {

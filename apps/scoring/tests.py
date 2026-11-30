@@ -6,7 +6,7 @@ from django.test import TestCase
 from apps.job_requirements.models import JobRequirement, RequirementCriterion
 from apps.resumes.models import Experience, Resume, ResumeBatch, ResumeSkill
 from apps.search_history.models import SearchHistory
-from apps.skills.models import Skill
+from apps.skills.models import Skill, SkillAlias
 from apps.users.models import User
 
 from .models import CandidateScore
@@ -79,3 +79,17 @@ class ScoreBatchesTests(TestCase):
                                   start_date=date(2022, 1, 1), end_date=date(2023, 1, 1))
         score_batches(self.search, [self.batch])
         self.assertEqual(CandidateScore.objects.get().total_score, Decimal('75.00'))
+
+    def test_a_synonym_counts_as_the_skill_when_scoring(self):
+        SkillAlias.objects.create(skill=self.python, alias='Py3')
+        self.make_resume('hana', raw_text='Wrote tools in Py3 for two years.')
+        score_batches(self.search, [self.batch])
+        self.assertEqual(CandidateScore.objects.get().total_score, Decimal('50.00'))   # Python met, Django missing
+
+    def test_a_synonym_in_a_job_title_counts_towards_the_years(self):
+        SkillAlias.objects.create(skill=self.django_skill, alias='Web framework')
+        resume = self.make_resume('ivan', skills=[self.python, self.django_skill])
+        Experience.objects.create(resume=resume, company='Acme', title='Web framework developer',
+                                  start_date=date(2019, 1, 1), end_date=date(2023, 1, 1))
+        score_batches(self.search, [self.batch])
+        self.assertEqual(CandidateScore.objects.get().total_score, Decimal('100.00'))

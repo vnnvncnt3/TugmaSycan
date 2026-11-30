@@ -3,3 +3,11 @@
 .add-skill-row { display: flex; gap: 12px; align-items: stretch; }
 .add-skill-row input { flex: 1; min-width: 0; }
 @media (max-width: 640px) { .add-skill-row { flex-direction: column; } }
+
+.alias-list { margin-bottom: 8px; }
+.alias-tag { display: inline-flex; align-items: center; gap: 6px; }
+.alias-remove-form { display: inline; margin: 0; }
+.alias-remove { border: 0; background: none; padding: 0; line-height: 1; font-size: 16px; color: var(--slate-gray); cursor: pointer; }
+.alias-remove:hover { color: var(--alert-red); }
+.alias-form { display: flex; gap: 8px; align-items: center; }
+.alias-form input[type="text"] { width: 160px; padding: 6px 10px; font-size: 13px; }

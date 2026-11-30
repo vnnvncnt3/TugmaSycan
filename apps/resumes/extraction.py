@@ -7,6 +7,7 @@ from pypdf import PdfReader
 
 from .models import Resume, ResumeSkill
 from .sections import clean_text, save_sections
+from apps.skills.utils import skill_terms
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 MIN_TEXT_CHARS = 30   # fewer than this usually means a scanned PDF with no text layer
@@ -28,9 +29,11 @@ def extract_text(stored_path):
 
 
 def find_skills(text, skills):
+    """The skills whose name, or any synonym, appears in the text (ignoring capital letters)."""
     found = []
     for skill in skills:
-        pattern = r"(?<![\w+#])" + re.escape(skill.skill_name) + r"(?![\w+#])"
+        terms = sorted(skill_terms(skill), key=len, reverse=True)
+        pattern = r"(?<![\w+#])(?:" + "|".join(re.escape(term) for term in terms) + r")(?![\w+#])"
         if re.search(pattern, text, re.IGNORECASE):
             found.append(skill)
     return found

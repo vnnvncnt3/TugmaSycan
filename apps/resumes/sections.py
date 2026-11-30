@@ -449,9 +449,9 @@ def save_sections(resume):
 
 # --- years of experience -------------------------------------------------------------------------
 
-def _mentions(entry, skill_name):
+def _mentions(entry, terms):
     text = f'{entry.title} {entry.description}'
-    return bool(re.search(r'(?<![\w+#])' + re.escape(skill_name) + r'(?![\w+#])', text, re.IGNORECASE))
+    return any(re.search(r'(?<![\w+#])' + re.escape(term) + r'(?![\w+#])', text, re.IGNORECASE) for term in terms)
 
 
 def years_of_experience(entries, skill_name='', today=None):
@@ -461,9 +461,11 @@ def years_of_experience(entries, skill_name='', today=None):
     A range with no end date runs until today; a single date counts as zero.
     """
     today = today or date.today()
+    terms = [skill_name] if isinstance(skill_name, str) else list(skill_name or [])   # a name, or a name plus synonyms
+    terms = [term for term in terms if term]
     spans = []
     for entry in entries:
-        if not entry.start_date or (skill_name and not _mentions(entry, skill_name)):
+        if not entry.start_date or (terms and not _mentions(entry, terms)):
             continue
         end = entry.end_date or today
         first = entry.start_date.year * 12 + entry.start_date.month

@@ -86,7 +86,7 @@ def _store_and_parse(user, batch, files):
     hashes = [_file_hash(f) for f in files]
     duplicates = _find_duplicates(user, files, hashes)
 
-    skills = list(Skill.objects.all())
+    skills = list(Skill.objects.prefetch_related('aliases'))
     resumes = []
     for f, digest in zip(files, hashes):
         stored_path = default_storage.save(f'resumes/{user.pk}/{f.name}', f, max_length=255)

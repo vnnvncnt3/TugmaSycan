@@ -20,7 +20,7 @@
       <button type="submit" class="btn btn--primary">Add skill</button>
     </div>
     {% for error in form.skill_name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-    <p class="field-hint">Everyone using TugmaSycan sees the same list. Names are matched ignoring upper and lower case.</p>
+    <p class="field-hint">Everyone using TugmaSycan sees the same list. Names are matched ignoring upper and lower case. Add synonyms (such as JS for JavaScript) in the table below, and a resume that uses any of them counts as having the skill.</p>
   </div>
 </form>
 
@@ -45,6 +45,7 @@
         <thead>
           <tr>
             <th scope="col">Skill</th>
+            <th scope="col">Synonyms</th>            
             <th scope="col" class="num">In my resumes</th>
             <th scope="col" class="num">In my requirements</th>
           </tr>
@@ -53,6 +54,27 @@
           {% for skill in page_obj %}
             <tr>
               <td>{{ skill.skill_name }}</td>
+              <td>
+                <ul class="tag-list alias-list">
+                  {% for alias in skill.aliases.all %}
+                    <li class="tag alias-tag">{{ alias.alias }}
+                      <form method="post" action="{% url 'skills:alias_delete' alias.pk %}" class="alias-remove-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button type="submit" class="alias-remove" aria-label="Remove synonym {{ alias.alias }}" title="Remove">&times;</button>
+                      </form>
+                    </li>
+                  {% endfor %}
+                </ul>
+                <form method="post" action="{% url 'skills:alias_add' %}" class="alias-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="skill" value="{{ skill.pk }}">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <label class="visually-hidden" for="alias-{{ skill.pk }}">Add a synonym for {{ skill.skill_name }}</label>
+                  <input type="text" id="alias-{{ skill.pk }}" name="alias" maxlength="50" placeholder="Add synonym" autocomplete="off">
+                  <button type="submit" class="btn btn--secondary btn--sm">Add</button>
+                </form>
+              </td>
               <td class="num">{{ skill.resume_count }}</td>
               <td class="num">{{ skill.requirement_count }}</td>
             </tr>
