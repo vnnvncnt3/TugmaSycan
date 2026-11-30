@@ -203,12 +203,19 @@ class NameDetectionTests(SimpleTestCase):
 TEMP_MEDIA = tempfile.mkdtemp()
 
 
+_DOCX_BYTES = {}
+
+
 def docx_file(name, text):
-    buffer = BytesIO()
-    document = Document()
-    document.add_paragraph(text)
-    document.save(buffer)
-    return SimpleUploadedFile(name, buffer.getvalue(), content_type='application/octet-stream')
+    # python-docx stamps the save time into the file, so the same text saved a few seconds apart
+    # gives different bytes (and a different hash). Build the bytes once per text and reuse them.
+    if text not in _DOCX_BYTES:
+        buffer = BytesIO()
+        document = Document()
+        document.add_paragraph(text)
+        document.save(buffer)
+        _DOCX_BYTES[text] = buffer.getvalue()
+    return SimpleUploadedFile(name, _DOCX_BYTES[text], content_type='application/octet-stream')
 
 
 def pdf_file(name, text):

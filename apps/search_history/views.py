@@ -11,8 +11,7 @@ from apps.resumes.models import ResumeBatch
 from apps.scoring.models import MatchBreakdown
 from apps.scoring.ranking import build_ranking
 from apps.scoring.services import score_batches
-from apps.user_settings.utils import default_export_format, fair_review_default
-
+from apps.user_settings.utils import default_export_format, fair_review_default, send_screening_finished_email
 from .exports import EXPORT_TYPES, build_csv, build_pdf, export_filename
 from .forms import RunScreeningForm
 from .models import SearchHistory
@@ -63,6 +62,7 @@ def run_view(request):
                     request,
                     f'Screening finished: {scored} candidate{"s" if scored != 1 else ""} scored.',
                 )
+                send_screening_finished_email(request, search, scored)
                 return redirect('search_history:detail', pk=search.pk)
             search.delete()
             form.add_error('batches', 'None of the selected batches has a readable resume to score.')
